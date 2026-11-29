@@ -11,8 +11,8 @@ android {
         applicationId = "com.mcu.bluetooth"
         minSdk = 31
         targetSdk = 36
-        versionCode = 64
-        versionName = "v6.4"
+        versionCode = 73
+        versionName = "v7.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

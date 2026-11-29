@@ -362,7 +362,7 @@ object NetworkManager {
      * 底層工具輔助函式：發送 HTTP POST 請求並僅關心 Boolean 結果
      */
     private fun sendJsonPost(urlStr: String, jsonBody: JSONObject, callback: (Boolean) -> Unit) {
-        sendJsonPostWithResponse(urlStr, jsonBody) { response ->
+        sendJsonPostWithResponse(   urlStr, jsonBody) { response ->
             callback(response != null && response.optBoolean("success", false))
         }
     }
