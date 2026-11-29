@@ -139,7 +139,7 @@
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
-        <!-- 快速測試按鈕 (保留供測試使用) -->
+        <!-- 快速測試按鈕 (保留供測試使用，已隱藏) -->
         <TextView
             android:id="@+id/test_label"
             android:layout_width="wrap_content"
@@ -148,6 +148,7 @@
             android:text="--- 快速測試進入 (無需登入) ---"
             android:textColor="#999999"
             android:textSize="12sp"
+            android:visibility="gone"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/login_card" />
@@ -160,6 +161,7 @@
             android:layout_marginTop="12dp"
             android:text="以老師身分測試"
             android:textAllCaps="false"
+            android:visibility="gone"
             app:layout_constraintEnd_toStartOf="@+id/guideline_vertical"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@+id/test_label" />
@@ -172,6 +174,7 @@
             android:layout_marginTop="12dp"
             android:text="以學生身分測試"
             android:textAllCaps="false"
+            android:visibility="gone"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="@+id/guideline_vertical"
             app:layout_constraintTop_toBottomOf="@+id/test_label" />

@@ -27,7 +27,7 @@ import java.util.*
  * 1. 學生端功能 (STUDENT)：
  *    - 點擊按鈕向伺服器請求一次當前的 OTP 權杖與 XOR 金鑰
  *    - 將 `student_id|otp` 以 XOR 加密後，透過 BLE 藍牙廣播 (BluetoothLeAdvertiser) 發送打卡訊號
- *    - 提供單次立即簽到按鈕與即時狀態顯示 (包含當前 OTP 與發送時間)
+ *    - 提供單次立即簽到按鈕與即時狀態顯示 (包含發送時間)
  * 
  * 2. 教師端功能 (TEACHER)：
  *    - 載入並嵌入 TeacherControlsFragment，展示課程選擇、點名管理及教室熱力圖
@@ -202,9 +202,9 @@ class MainActivity : AppCompatActivity() {
                 if (!otp.isNullOrEmpty() && !xorKey.isNullOrEmpty()) {
                     // 對學號與 OTP 進行 XOR 加密並發送 BLE 廣播
                     broadcastEncryptedMessage(cleanStudentId, otp, xorKey)
-                    // 更新 UI 狀態欄，清楚標示當前 OTP 與發送時間
-                    statusTextView.text = "狀態: 廣播簽到訊號中\n學號: $cleanStudentId | OTP: $otp\n發送時間: $updateTime"
-                    Toast.makeText(this, "已發送簽到訊號 (OTP: $otp)", Toast.LENGTH_SHORT).show()
+                    // 更新 UI 狀態欄，顯示發送狀態與時間 (不顯示 OTP)
+                    statusTextView.text = "狀態: 廣播簽到訊號中\n學號: $cleanStudentId\n發送時間: $updateTime"
+                    Toast.makeText(this, "已發送簽到訊號", Toast.LENGTH_SHORT).show()
                 } else {
                     statusTextView.text = "狀態: 目前無進行中的點名活動 ($updateTime)"
                     Toast.makeText(this, "目前無進行中的點名活動或無法取得權杖", Toast.LENGTH_SHORT).show()
