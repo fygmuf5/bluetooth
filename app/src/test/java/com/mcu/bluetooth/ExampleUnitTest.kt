@@ -3,8 +3,11 @@ package com.mcu.bluetooth
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -339,5 +342,313 @@ class ExampleUnitTest {
         assertEquals("John Doe", CourseScheduleParser.formatStudentName("John", "Doe"))
         assertEquals("小明", CourseScheduleParser.formatStudentName("小明", ""))
         assertEquals("陳", CourseScheduleParser.formatStudentName("", "陳"))
+    }
+
+    @Test
+    fun testScientificNotationAndNormalizeStudentId() {
+        assertEquals("15362485", CourseScheduleParser.cleanNumberString("1.5362485E7"))
+        assertEquals("15362485", CourseScheduleParser.cleanNumberString("1.5362485e7"))
+        assertEquals("15362485", CourseScheduleParser.cleanNumberString("1.5362485E+07"))
+        assertEquals("15362480", CourseScheduleParser.cleanNumberString("1.536248E7"))
+        assertEquals("10000000", CourseScheduleParser.cleanNumberString("1.0E7"))
+        assertEquals("15362485", CourseScheduleParser.cleanNumberString("15362485.00"))
+        assertEquals("09362485", CourseScheduleParser.cleanNumberString("=\"09362485\""))
+        assertEquals("00123456", CourseScheduleParser.cleanNumberString("00123456"))
+
+        assertEquals("10000000", CourseScheduleParser.normalizeStudentId("1E7"))
+        assertEquals("15362485", CourseScheduleParser.normalizeStudentId("'15362485"))
+        assertEquals("09362485", CourseScheduleParser.normalizeStudentId("9.362485E6", padToEightDigits = true))
+    }
+
+    @Test
+    fun testXlsxNumericScientificNotationStudentIds() {
+        val tempFile = File.createTempFile("test_sci_roster_", ".xlsx")
+        try {
+            ZipOutputStream(FileOutputStream(tempFile)).use { zos ->
+                zos.putNextEntry(ZipEntry("xl/sharedStrings.xml"))
+                val sstXml = """
+                    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                    <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="9" uniqueCount="9">
+                        <si><t>名字</t></si>
+                        <si><t>姓氏</t></si>
+                        <si><t>編號</t></si>
+                        <si><t>大明</t></si>
+                        <si><t>王</t></si>
+                        <si><t>小華</t></si>
+                        <si><t>陳</t></si>
+                        <si><t>美美</t></si>
+                        <si><t>林</t></si>
+                    </sst>
+                """.trimIndent()
+                zos.write(sstXml.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("xl/worksheets/sheet1.xml"))
+                val sheetXml = """
+                    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                    <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+                        <sheetData>
+                            <row r="1">
+                                <c r="A1" t="s"><v>0</v></c>
+                                <c r="B1" t="s"><v>1</v></c>
+                                <c r="C1" t="s"><v>2</v></c>
+                            </row>
+                            <row r="2">
+                                <c r="A2" t="s"><v>3</v></c>
+                                <c r="B2" t="s"><v>4</v></c>
+                                <c r="C2"><v>1.5362485E7</v></c>
+                            </row>
+                            <row r="3">
+                                <c r="A3" t="s"><v>5</v></c>
+                                <c r="B3" t="s"><v>6</v></c>
+                                <c r="C3" t="n"><v>1.536248E7</v></c>
+                            </row>
+                            <row r="4">
+                                <c r="A4" t="s"><v>7</v></c>
+                                <c r="B4" t="s"><v>8</v></c>
+                                <c r="C4"><v>9.362485E6</v></c>
+                            </row>
+                        </sheetData>
+                    </worksheet>
+                """.trimIndent()
+                zos.write(sheetXml.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+
+            val rows = CourseScheduleParser.parseXlsxFile(tempFile)
+            assertTrue(CourseScheduleParser.isStudentRoster(rows))
+
+            val students = CourseScheduleParser.parseStudentRosterRows(rows)
+            assertEquals(3, students.size)
+            assertEquals("09362485", students[0].id)
+            assertEquals("林美美", students[0].name)
+            assertEquals("15362480", students[1].id)
+            assertEquals("陳小華", students[1].name)
+            assertEquals("15362485", students[2].id)
+            assertEquals("王大明", students[2].name)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun testCsvScientificNotationAndLegacyHeaders() {
+        val csv = """
+            課程名稱,學號,姓名,備註
+            人工智慧,1.5362485E+07,王大明,正常
+            人工智慧,="09362485",林美美,正常
+        """.trimIndent()
+
+        val rows = CourseScheduleParser.parseCsv(ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8)))
+        assertTrue(CourseScheduleParser.isStudentRoster(rows))
+
+        val students = CourseScheduleParser.parseStudentRosterRows(rows)
+        assertEquals(2, students.size)
+        assertEquals(StudentItem(id = "09362485", name = "林美美", firstName = "", lastName = ""), students[0])
+        assertEquals(StudentItem(id = "15362485", name = "王大明", firstName = "", lastName = ""), students[1])
+    }
+
+    @Test
+    fun testHeaderlessRosterWithScientificNotationId() {
+        val csv = """
+            1.5362485E7,王大明
+            1.2360615E7,陳小華
+        """.trimIndent()
+
+        val rows = CourseScheduleParser.parseCsv(ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8)))
+        val students = CourseScheduleParser.parseStudentRosterRows(rows)
+        assertEquals(2, students.size)
+        assertEquals("12360615", students[0].id)
+        assertEquals("陳小華", students[0].name)
+        assertEquals("15362485", students[1].id)
+        assertEquals("王大明", students[1].name)
+    }
+
+    @Test
+    fun testLegacySpreadsheetMlXmlAndHtmlXls() {
+        val xmlXls = """
+            <?xml version="1.0"?>
+            <?mso-application progid="Excel.Sheet"?>
+            <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+                      xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+                <Worksheet ss:Name="Sheet1">
+                    <Table>
+                        <Row>
+                            <Cell><Data ss:Type="String">學號</Data></Cell>
+                            <Cell><Data ss:Type="String">姓名</Data></Cell>
+                        </Row>
+                        <Row>
+                            <Cell><Data ss:Type="Number">1.5362485E7</Data></Cell>
+                            <Cell><Data ss:Type="String">王大明</Data></Cell>
+                        </Row>
+                    </Table>
+                </Worksheet>
+            </Workbook>
+        """.trimIndent()
+
+        val xmlRows = CourseScheduleParser.parseCsv(ByteArrayInputStream(xmlXls.toByteArray(Charsets.UTF_8)))
+        val xmlStudents = CourseScheduleParser.parseStudentRosterRows(xmlRows)
+        assertEquals(1, xmlStudents.size)
+        assertEquals("15362485", xmlStudents[0].id)
+        assertEquals("王大明", xmlStudents[0].name)
+
+        val htmlXls = """
+            <html><body><table>
+                <tr><th>名字</th><th>姓氏</th><th>編號</th></tr>
+                <tr><td>大明</td><td>王</td><td>1.5362485E7</td></tr>
+            </table></body></html>
+        """.trimIndent()
+
+        val htmlRows = CourseScheduleParser.parseCsv(ByteArrayInputStream(htmlXls.toByteArray(Charsets.UTF_8)))
+        val htmlStudents = CourseScheduleParser.parseStudentRosterRows(htmlRows)
+        assertEquals(1, htmlStudents.size)
+        assertEquals("15362485", htmlStudents[0].id)
+        assertEquals("王大明", htmlStudents[0].name)
+    }
+
+    @Test
+    fun testLegacyBinaryBiff8Xls() {
+        // Build a minimal valid OLE2 + BIFF8 .xls byte array in memory
+        val workbookBytes = buildMinimalBiff8Workbook(
+            headers = listOf("名字", "姓氏", "編號"),
+            firstName = "大明",
+            lastName = "王",
+            studentIdNumeric = 15362485.0
+        )
+        val ole2Bytes = wrapInOle2Workbook(workbookBytes)
+
+        val rows = CourseScheduleParser.parseCsv(ByteArrayInputStream(ole2Bytes))
+        assertTrue(CourseScheduleParser.isStudentRoster(rows))
+        val students = CourseScheduleParser.parseStudentRosterRows(rows)
+        assertEquals(1, students.size)
+        assertEquals("15362485", students[0].id)
+        assertEquals("王大明", students[0].name)
+    }
+
+    private fun buildMinimalBiff8Workbook(
+        headers: List<String>,
+        firstName: String,
+        lastName: String,
+        studentIdNumeric: Double
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        fun writeRec(type: Int, payload: ByteArray) {
+            val hdr = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+            hdr.putShort(type.toShort())
+            hdr.putShort(payload.size.toShort())
+            out.write(hdr.array())
+            out.write(payload)
+        }
+
+        // Globals BOF (type 0x0809, subtype 0x0005)
+        val globalsBof = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(0x0600).putShort(0x0005).array()
+        writeRec(0x0809, globalsBof)
+
+        // SST with 5 strings
+        val allStrings = headers + listOf(firstName, lastName)
+        val sstOut = ByteArrayOutputStream()
+        val sstHdr = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(allStrings.size).putInt(allStrings.size).array()
+        sstOut.write(sstHdr)
+        for (s in allStrings) {
+            val utf16 = s.toByteArray(Charsets.UTF_16LE)
+            val sHdr = ByteBuffer.allocate(3).order(ByteOrder.LITTLE_ENDIAN)
+            sHdr.putShort(s.length.toShort())
+            sHdr.put(0x01) // UTF-16LE flag
+            sstOut.write(sHdr.array())
+            sstOut.write(utf16)
+        }
+        writeRec(0x00FC, sstOut.toByteArray())
+        writeRec(0x000A, ByteArray(0)) // Globals EOF
+
+        // Worksheet BOF (subtype 0x0010)
+        val sheetBof = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(0x0600).putShort(0x0010).array()
+        writeRec(0x0809, sheetBof)
+
+        fun writeLabelSst(row: Int, col: Int, sstIdx: Int) {
+            val p = ByteBuffer.allocate(10).order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(row.toShort()).putShort(col.toShort()).putShort(0).putInt(sstIdx).array()
+            writeRec(0x00FD, p)
+        }
+
+        writeLabelSst(0, 0, 0)
+        writeLabelSst(0, 1, 1)
+        writeLabelSst(0, 2, 2)
+        writeLabelSst(1, 0, 3)
+        writeLabelSst(1, 1, 4)
+
+        val numPayload = ByteBuffer.allocate(14).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(1).putShort(2).putShort(0).putDouble(studentIdNumeric).array()
+        writeRec(0x0203, numPayload)
+        writeRec(0x000A, ByteArray(0)) // Sheet EOF
+
+        return out.toByteArray()
+    }
+
+    private fun wrapInOle2Workbook(workbookStream: ByteArray): ByteArray {
+        val sectorSize = 512
+        // Make sure stream is >= 4096 bytes so it uses regular FAT sectors cleanly
+        val paddedLen = maxOf(4096, ((workbookStream.size + sectorSize - 1) / sectorSize) * sectorSize)
+        val wbSectorsCount = paddedLen / sectorSize
+        // Sector layout:
+        // 0: FAT
+        // 1: Directory
+        // 2..(2 + wbSectorsCount - 1): Workbook stream
+        val totalSectors = 2 + wbSectorsCount
+        val fileBytes = ByteArray((totalSectors + 1) * sectorSize)
+        val buf = ByteBuffer.wrap(fileBytes).order(ByteOrder.LITTLE_ENDIAN)
+
+        // Header (sector -1, offset 0..511)
+        val magic = byteArrayOf(
+            0xD0.toByte(), 0xCF.toByte(), 0x11.toByte(), 0xE0.toByte(),
+            0xA1.toByte(), 0xB1.toByte(), 0x1A.toByte(), 0xE1.toByte()
+        )
+        System.arraycopy(magic, 0, fileBytes, 0, magic.size)
+        buf.putShort(24, 0x003E) // minor version
+        buf.putShort(26, 0x0003) // major version 3
+        buf.putShort(28, 0xFFFE.toShort()) // little-endian
+        buf.putShort(30, 9) // sector shift (512)
+        buf.putShort(32, 6) // mini sector shift (64)
+        buf.putInt(44, 1) // num FAT sectors
+        buf.putInt(48, 1) // first dir sector = 1
+        buf.putInt(56, 4096) // mini stream cutoff
+        buf.putInt(60, -2) // no miniFAT
+        buf.putInt(68, -2) // no DIFAT
+        buf.putInt(76, 0) // DIFAT[0] = sector 0 (FAT)
+        for (i in 1 until 109) buf.putInt(76 + i * 4, -1)
+
+        // Sector 0: FAT
+        val fatOff = sectorSize
+        buf.putInt(fatOff + 0 * 4, -3) // FAT sector
+        buf.putInt(fatOff + 1 * 4, -2) // Directory end of chain
+        for (s in 0 until wbSectorsCount) {
+            val cur = 2 + s
+            val next = if (s + 1 < wbSectorsCount) cur + 1 else -2
+            buf.putInt(fatOff + cur * 4, next)
+        }
+        for (s in totalSectors until 128) buf.putInt(fatOff + s * 4, -1)
+
+        // Sector 1: Directory (Root Entry + Workbook)
+        val dirOff = 2 * sectorSize
+        val rootName = "Root Entry".toByteArray(Charsets.UTF_16LE)
+        System.arraycopy(rootName, 0, fileBytes, dirOff, rootName.size)
+        buf.putShort(dirOff + 64, (rootName.size + 2).toShort())
+        fileBytes[dirOff + 66] = 5 // Root Storage
+        buf.putInt(dirOff + 116, -2)
+        buf.putInt(dirOff + 120, 0)
+
+        val wbDirOff = dirOff + 128
+        val wbName = "Workbook".toByteArray(Charsets.UTF_16LE)
+        System.arraycopy(wbName, 0, fileBytes, wbDirOff, wbName.size)
+        buf.putShort(wbDirOff + 64, (wbName.size + 2).toShort())
+        fileBytes[wbDirOff + 66] = 2 // Stream
+        buf.putInt(wbDirOff + 116, 2) // start sector = 2
+        buf.putInt(wbDirOff + 120, workbookStream.size)
+
+        // Workbook stream data starting at sector 2
+        System.arraycopy(workbookStream, 0, fileBytes, 3 * sectorSize, workbookStream.size)
+        return fileBytes
     }
 }

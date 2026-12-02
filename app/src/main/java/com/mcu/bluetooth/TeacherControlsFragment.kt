@@ -277,7 +277,11 @@ class TeacherControlsFragment : Fragment() {
         val currentCourseRecords = courseRecordsMap[courseName] ?: emptyMap()
 
         if (!customStudents.isNullOrEmpty()) {
-            customStudents.forEach { s ->
+            CourseScheduleParser.normalizeRosterIds(
+                customStudents,
+                getId = { it.id },
+                withId = { s, normId -> s.copy(id = normId) }
+            ).forEach { s ->
                 val isChecked = currentCourseRecords.values.any { it.first == s.id }
                 allStudentsList.add(StudentStatus(s.id, s.name, isChecked))
             }
@@ -1151,14 +1155,21 @@ class TeacherControlsFragment : Fragment() {
             while (keys.hasNext()) {
                 val course = keys.next()
                 val arr = root.optJSONArray(course) ?: continue
-                val list = mutableListOf<StudentStatus>()
+                val rawList = mutableListOf<StudentStatus>()
                 for (i in 0 until arr.length()) {
                     val sObj = arr.getJSONObject(i)
-                    val id = sObj.optString("id")
+                    val id = CourseScheduleParser.normalizeStudentId(sObj.optString("id"))
                     val name = sObj.optString("name")
-                    list.add(StudentStatus(id, name))
+                    if (id.isNotBlank()) {
+                        rawList.add(StudentStatus(id, name))
+                    }
                 }
-                courseStudentsMap[course] = list
+                val normalizedList = CourseScheduleParser.normalizeRosterIds(
+                    rawList,
+                    getId = { it.id },
+                    withId = { s, normId -> s.copy(id = normId) }
+                ).distinctBy { it.id }.toMutableList()
+                courseStudentsMap[course] = normalizedList
             }
         } catch (e: Exception) {
             Log.e("TeacherControls", "學生名單還原失敗: ${e.message}")
